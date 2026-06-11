@@ -1,0 +1,31 @@
+nohup: ignoring input
+2026/05/19 20:42:06 Database initialized successfully.
+[GIN-debug] [WARNING] Creating an Engine instance with the Logger and Recovery middleware already attached.
+
+[GIN-debug] [WARNING] Running in "debug" mode. Switch to "release" mode in production.
+ - using env:	export GIN_MODE=release
+ - using code:	gin.SetMode(gin.ReleaseMode)
+
+[GIN-debug] GET    /                         --> main.main.(*RouterGroup).StaticFile.func4 (4 handlers)
+[GIN-debug] HEAD   /                         --> main.main.(*RouterGroup).StaticFile.func4 (4 handlers)
+[GIN-debug] GET    /ping                     --> main.main.func1 (4 handlers)
+[GIN-debug] POST   /students                 --> activity-tracker/handlers.CreateStudent (4 handlers)
+[GIN-debug] GET    /students                 --> activity-tracker/handlers.GetStudents (4 handlers)
+[GIN-debug] PUT    /students/:id             --> activity-tracker/handlers.UpdateStudent (4 handlers)
+[GIN-debug] DELETE /students/:id             --> activity-tracker/handlers.DeleteStudent (4 handlers)
+[GIN-debug] POST   /activities               --> activity-tracker/handlers.CreateActivity (4 handlers)
+[GIN-debug] GET    /activities               --> activity-tracker/handlers.GetActivities (4 handlers)
+[GIN-debug] PUT    /activities/:id           --> activity-tracker/handlers.UpdateActivity (4 handlers)
+[GIN-debug] DELETE /activities/:id           --> activity-tracker/handlers.DeleteActivity (4 handlers)
+[GIN-debug] POST   /completions              --> activity-tracker/handlers.MarkCompletion (4 handlers)
+[GIN-debug] DELETE /completions              --> activity-tracker/handlers.UnmarkCompletion (4 handlers)
+[GIN-debug] GET    /activities/:id/report    --> activity-tracker/handlers.GetActivityReport (4 handlers)
+[GIN-debug] POST   /login                    --> activity-tracker/handlers.Login (4 handlers)
+[GIN-debug] GET    /classes                  --> activity-tracker/handlers.GetClasses (4 handlers)
+[GIN-debug] POST   /classes                  --> activity-tracker/handlers.CreateClass (4 handlers)
+[GIN-debug] POST   /classes/:class_id/import --> activity-tracker/handlers.ImportStudentsCSV (4 handlers)
+2026/05/19 20:42:06 Server running on http://localhost:8080
+[GIN-debug] [WARNING] You trusted all proxies, this is NOT safe. We recommend you to set a value.
+Please check https://github.com/gin-gonic/gin/blob/master/docs/doc.md#dont-trust-all-proxies for details.
+[GIN-debug] Listening and serving HTTP on :8080
+[GIN-debug] [ERROR] listen tcp :8080: bind: address already in use

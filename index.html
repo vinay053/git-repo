@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+  <title>Inventory Manager</title>
+
+  <style>
+    body {
+      font-family: Arial;
+      background: #111;
+      color: white;
+      padding: 30px;
+    }
+
+    h1 {
+      text-align: center;
+    }
+
+    .container {
+      max-width: 700px;
+      margin: auto;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      margin-top: 10px;
+      border: none;
+      border-radius: 8px;
+    }
+
+    button {
+      margin-top: 10px;
+      padding: 10px 20px;
+      border: none;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+
+    .add-btn {
+      background: limegreen;
+      color: white;
+    }
+
+    .delete-btn {
+      background: crimson;
+      color: white;
+    }
+
+    .card {
+      background: #222;
+      padding: 15px;
+      margin-top: 15px;
+      border-radius: 10px;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="container">
+
+    <h1>Inventory Manager</h1>
+
+    <input type="number" id="id" placeholder="ID">
+    <input type="text" id="name" placeholder="Name">
+    <input type="text" id="category" placeholder="Category">
+    <input type="number" id="price" placeholder="Price">
+
+    <button class="add-btn" onclick="addItem()">
+      Add Item
+    </button>
+
+    <div id="items"></div>
+
+  </div>
+
+  <script>
+
+    const API = "http://localhost:8000/item"
+
+    async function fetchItems() {
+
+      const res = await fetch(API)
+      const data = await res.json()
+
+      const itemsDiv = document.getElementById("items")
+      itemsDiv.innerHTML = ""
+
+      data.forEach(item => {
+
+        itemsDiv.innerHTML += `
+          <div class="card">
+            <h3>${item.name}</h3>
+
+            <p>ID: ${item.id}</p>
+            <p>Category: ${item.category}</p>
+            <p>Price: ₹${item.price}</p>
+
+            <button 
+              class="delete-btn"
+              onclick="deleteItem(${item.id})"
+            >
+              Delete
+            </button>
+          </div>
+        `
+      })
+    }
+
+    async function addItem() {
+
+      const item = {
+        id: Number(document.getElementById("id").value),
+        name: document.getElementById("name").value,
+        category: document.getElementById("category").value,
+        price: Number(document.getElementById("price").value)
+      }
+
+      await fetch(API, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json"
+        },
+        body: JSON.stringify(item)
+      })
+
+      fetchItems()
+    }
+
+    async function deleteItem(id) {
+
+      await fetch(`${API}/${id}`, {
+        method: "DELETE"
+      })
+
+      fetchItems()
+    }
+
+    fetchItems()
+
+  </script>
+
+</body>
+</html>

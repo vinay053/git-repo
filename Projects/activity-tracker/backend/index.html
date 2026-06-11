@@ -1,0 +1,516 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Activity Tracker Dashboard</title>
+    <script src="https://cdn.jsdelivr.net/npm/@tailwindcss/browser@4"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <style>
+        [x-cloak] { display: none !important; }
+    </style>
+</head>
+<body class="bg-slate-900 text-slate-100 font-sans" 
+      x-data="{ 
+         currentTab: 'dashboard',
+         teacherId: localStorage.getItem('teacherId') || null,
+         username: localStorage.getItem('username') || '',
+         authForm: { username: '', password: '' },
+         classes: [],
+         selectedClass: null,
+         newClassName: '',
+         students: [],
+         activities: [],
+         selectedActivity: null,
+         currentReport: [],
+         showActivityModal: false,
+         searchQuery: '',
+         statusFilter: 'all',
+         forms: {
+             student: { roll_number: '', name: '', details: '' },
+             activity: { title: '', category: 'Lab', deadline: '', description: '' }
+         },
+         async init() {
+             if (this.teacherId) await this.fetchClasses();
+         },
+         async handleLogin() {
+             let res = await fetch('/login', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(this.authForm)
+             });
+             if (res.ok) {
+                 let data = await res.json();
+                 this.teacherId = data.id;
+                 this.username = data.username;
+                 localStorage.setItem('teacherId', data.id);
+                 localStorage.setItem('username', data.username);
+                 await this.fetchClasses();
+             } else {
+                 alert('Authentication Failed');
+             }
+         },
+         handleLogout() {
+             this.teacherId = null;
+             this.selectedClass = null;
+             localStorage.clear();
+         },
+         async fetchClasses() {
+             let res = await fetch('/classes?teacher_id=' + this.teacherId);
+             this.classes = await res.json();
+         },
+         async createClass() {
+             if (!this.newClassName) return;
+             let res = await fetch('/classes', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify({ name: this.newClassName, teacher_id: parseInt(this.teacherId) })
+             });
+             if (res.ok) {
+                 this.newClassName = '';
+                 await this.fetchClasses();
+             }
+         },
+         async enterClass(cl) {
+             this.selectedClass = cl;
+             this.selectedActivity = null;
+             this.currentReport = [];
+             await this.fetchStudents();
+             await this.fetchActivities();
+         },
+         async fetchStudents() {
+             let res = await fetch('/students?class_id=' + this.selectedClass.id);
+             this.students = await res.json();
+         },
+         async fetchActivities() {
+             let res = await fetch('/activities?class_id=' + this.selectedClass.id);
+             this.activities = await res.json();
+             if (this.activities.length > 0) this.selectActivity(this.activities[0]);
+         },
+         async addStudent() {
+             let payload = { ...this.forms.student, class_id: this.selectedClass.id };
+             let res = await fetch('/students', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(payload)
+             });
+             if (res.ok) {
+                 this.forms.student = { roll_number: '', name: '', details: '' };
+                 await this.fetchStudents();
+                 if (this.selectedActivity) await this.selectActivity(this.selectedActivity);
+             }
+         },
+         async handleCSVUpload(event) {
+             let file = event.target.files[0];
+             if (!file) return;
+             let formData = new FormData();
+             formData.append('file', file);
+             let res = await fetch('/classes/' + this.selectedClass.id + '/import', {
+                 method: 'POST',
+                 body: formData
+             });
+             if (res.ok) {
+                 alert('Roster imported successfully!');
+                 await this.fetchStudents();
+                 if (this.selectedActivity) await this.selectActivity(this.selectedActivity);
+             }
+         },
+         async addActivity() {
+             let payload = { ...this.forms.activity, class_id: this.selectedClass.id };
+             let res = await fetch('/activities', {
+                 method: 'POST',
+                 headers: { 'Content-Type': 'application/json' },
+                 body: JSON.stringify(payload)
+             });
+             if (res.ok) {
+                 this.forms.activity = { title: '', category: 'Lab', deadline: '', description: '' };
+                 this.showActivityModal = false;
+                 await this.fetchActivities();
+             }
+         },
+         async selectActivity(act) {
+             this.selectedActivity = act;
+             let res = await fetch('/activities/' + act.id + '/report');
+             this.currentReport = await res.json();
+         },
+         async toggleCompletion(row) {
+             if (row.completed) {
+                 await fetch('/completions?student_id=' + row.student_id + '&activity_id=' + this.selectedActivity.id, { method: 'DELETE' });
+             } else {
+                 await fetch('/completions', {
+                     method: 'POST',
+                     headers: { 'Content-Type': 'application/json' },
+                     body: JSON.stringify({ student_id: row.student_id, activity_id: this.selectedActivity.id, notes: 'Done' })
+                 });
+             }
+             await this.selectActivity(this.selectedActivity);
+         },
+         async deleteStudent(id) {
+             await fetch('/students/' + id, { method: 'DELETE' });
+             await this.fetchStudents();
+             if (this.selectedActivity) await this.selectActivity(this.selectedActivity);
+         },
+         get filteredReport() {
+             return this.currentReport.filter(row => {
+                 const matchesSearch = row.name.toLowerCase().includes(this.searchQuery.toLowerCase()) || 
+                                       row.roll_number.toLowerCase().includes(this.searchQuery.toLowerCase());
+                 if (this.statusFilter === 'completed') return matchesSearch && row.completed;
+                 if (this.statusFilter === 'pending') return matchesSearch && !row.completed;
+                 return matchesSearch;
+             });
+         }
+      }">
+
+    <template x-if="!teacherId">
+        <div class="h-screen w-screen flex items-center justify-center bg-slate-950">
+            <div class="bg-slate-900 border border-slate-800 p-8 rounded-2xl shadow-2xl w-full max-w-sm">
+                <h2 class="text-xl font-bold text-white mb-1">C³ Tracker Portal</h2>
+                <p class="text-xs text-slate-400 mb-6">Enter credentials to manage classroom groups</p>
+                <form @submit.prevent="handleLogin" class="space-y-4">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Username</label>
+                        <input type="text" x-model="authForm.username" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-400 uppercase mb-1">Password</label>
+                        <input type="password" x-model="authForm.password" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold rounded-xl py-3 text-sm cursor-pointer transition shadow-lg shadow-indigo-600/20">Sign In</button>
+                </form>
+            </div>
+        </div>
+    </template>
+
+    <template x-if="teacherId && !selectedClass">
+        <div class="min-h-screen w-full bg-slate-900 p-12">
+            <div class="max-w-5xl mx-auto space-y-8">
+                <div class="flex items-center justify-between border-b border-slate-800 pb-6">
+                    <div>
+                        <span class="text-xs text-indigo-400 font-bold uppercase tracking-widest">Instructor Workspace</span>
+                        <h2 class="text-3xl font-black text-white mt-1" x-text="'Welcome back, ' + username"></h2>
+                    </div>
+                    <button @click="handleLogout" class="bg-slate-950 border border-slate-800 text-slate-400 text-xs font-semibold px-4 py-2 rounded-xl hover:text-white cursor-pointer transition">Sign Out</button>
+                </div>
+
+                <div class="bg-slate-950 p-6 rounded-2xl border border-slate-800 max-w-md flex gap-4 items-end shadow-xl">
+                    <div class="flex-1">
+                        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">New Class Bubble Name</label>
+                        <input type="text" x-model="newClassName" placeholder="e.g. CS Section A" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2 text-sm text-white focus:outline-none focus:border-indigo-500">
+                    </div>
+                    <button @click="createClass" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-5 py-2 rounded-xl h-[38px] cursor-pointer transition">Spawn Bubble</button>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-6 pt-4">
+                    <template x-for="cl in classes" :key="cl.id">
+                        <div @click="enterClass(cl)" class="bg-slate-950 border border-slate-800 hover:border-indigo-500/50 p-6 rounded-2xl transition cursor-pointer shadow-xl relative group flex flex-col justify-between h-40 border-b-4 border-b-slate-800 hover:border-b-indigo-500">
+                            <div class="flex justify-between items-start">
+                                <h4 class="text-xl font-bold text-white group-hover:text-indigo-400 transition" x-text="cl.name"></h4>
+                                <button @click.stop="if(confirm('Delete ' + cl.name + '? All associated student data will be lost.')) { await fetch('/classes/' + cl.id, {method: 'DELETE'}); await fetchClasses(); }" class="text-slate-600 hover:text-rose-400 font-bold transition text-sm px-2 cursor-pointer">
+                                    &times;
+                                </button>
+                            </div>
+                            <span class="text-xs text-slate-500 font-mono">ID Target: #<span x-text="cl.id"></span></span>
+                        </div>
+                    </template>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <template x-if="selectedClass">
+        <div class="relative w-full h-screen">
+            <div class="flex h-screen overflow-hidden">
+                
+                <aside class="w-64 bg-slate-950 border-r border-slate-800 flex flex-col justify-between">
+                    <div class="p-6">
+                        <div class="flex items-center gap-3 mb-8">
+                            <div class="h-9 w-9 rounded-xl bg-indigo-600 flex items-center justify-center font-black text-lg tracking-wider text-white">C³</div>
+                            <div>
+                                <h1 class="font-bold text-sm leading-none text-white tracking-wide">CAMP CORP CLUB</h1>
+                                <span class="text-[10px] text-indigo-400 font-semibold tracking-widest uppercase">Activity Engine</span>
+                            </div>
+                        </div>
+
+                        <nav class="space-y-1">
+                            <button @click="currentTab = 'dashboard'" :class="currentTab === 'dashboard' ? 'bg-indigo-600/10 text-indigo-400 border-l-2 border-indigo-500' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'" class="w-full flex items-center gap-3 px-4 py-3 rounded-r-xl font-medium text-sm transition text-left cursor-pointer">
+                                📊 Dashboard
+                            </button>
+                            <button @click="currentTab = 'students'" :class="currentTab === 'students' ? 'bg-indigo-600/10 text-indigo-400 border-l-2 border-indigo-500' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'" class="w-full flex items-center gap-3 px-4 py-3 rounded-r-xl font-medium text-sm transition text-left cursor-pointer">
+                                👥 Student Roster
+                            </button>
+                            <button @click="currentTab = 'activities'" :class="currentTab === 'activities' ? 'bg-indigo-600/10 text-indigo-400 border-l-2 border-indigo-500' : 'text-slate-400 hover:bg-slate-900 hover:text-slate-200'" class="w-full flex items-center gap-3 px-4 py-3 rounded-r-xl font-medium text-sm transition text-left cursor-pointer">
+                                🎯 Track Activities
+                            </button>
+                        </nav>
+                    </div>
+                    <div class="p-4 border-t border-slate-800 bg-slate-950 text-center">
+                        <span class="text-xs text-slate-500">Instructor Mode Active</span>
+                    </div>
+                </aside>
+
+                <main class="flex-1 flex flex-col bg-slate-900 overflow-y-auto">
+                    
+                    <header class="h-16 border-b border-slate-800 flex items-center justify-between px-8 bg-slate-950/50 backdrop-blur z-10 sticky top-0">
+                        <div class="flex items-center gap-4">
+                            <button @click="selectedClass = null" class="bg-slate-900 hover:bg-slate-800 border border-slate-800 text-xs font-semibold px-3 py-1.5 rounded-xl text-indigo-400 transition cursor-pointer">
+                                ⬅ Back to Classes
+                            </button>
+                            <h2 class="text-xl font-bold tracking-tight text-white capitalize" x-text="selectedClass.name + ' • ' + currentTab"></h2>
+                        </div>
+                        
+                        <div class="flex items-center gap-6">
+                            <template x-if="currentTab === 'students'">
+                                <label class="bg-indigo-600/10 border border-indigo-500/30 text-indigo-400 hover:bg-indigo-600 hover:text-white text-xs font-bold px-4 py-2 rounded-xl transition cursor-pointer shadow-sm">
+                                    📥 Import Class CSV
+                                    <input type="file" accept=".csv" @change="handleCSVUpload" class="hidden">
+                                </label>
+                            </template>
+                            <div class="flex items-center gap-4 text-sm text-slate-400">
+                                <span>Live Tracker Terminal</span>
+                                <div class="h-2 w-2 rounded-full bg-emerald-500 animate-pulse"></div>
+                            </div>
+                        </div>
+                    </header>
+
+                    <div class="p-8 max-w-7xl w-full mx-auto space-y-8 flex-1">
+                        
+                        <div x-show="currentTab === 'dashboard'" x-cloak class="space-y-6">
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-6">
+                                <div class="bg-slate-950 p-6 rounded-2xl border border-slate-800 shadow-xl">
+                                    <p class="text-xs font-semibold tracking-wider uppercase text-slate-400">Total Activities</p>
+                                    <h3 class="text-4xl font-black text-white mt-2" x-text="activities.length">0</h3>
+                                </div>
+                                <div class="bg-slate-950 p-6 rounded-2xl border border-slate-800 shadow-xl">
+                                    <p class="text-xs font-semibold tracking-wider uppercase text-slate-400">Registered Students</p>
+                                    <h3 class="text-4xl font-black text-white mt-2" x-text="students.length">0</h3>
+                                </div>
+                                <div class="bg-slate-950 p-6 rounded-2xl border border-slate-800 shadow-xl border-l-4 border-l-indigo-500">
+                                    <p class="text-xs font-semibold tracking-wider uppercase text-slate-400">Operational Health</p>
+                                    <h3 class="text-xl font-bold text-indigo-400 mt-4">Synced with Go Engine</h3>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div x-show="currentTab === 'students'" x-cloak class="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                            <div class="bg-slate-950 p-6 rounded-2xl border border-slate-800 shadow-2xl h-fit">
+                                <h3 class="text-lg font-bold text-white mb-4">Register New Student</h3>
+                                <form @submit.prevent="addStudent" class="space-y-4">
+                                    <div>
+                                        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Roll Number</label>
+                                        <input type="text" x-model="forms.student.roll_number" required class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Full Name</label>
+                                        <input type="text" x-model="forms.student.name" required class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm">
+                                    </div>
+                                    <div>
+                                        <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Details / Meta Information</label>
+                                        <input type="text" x-model="forms.student.details" class="w-full bg-slate-900 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm" placeholder="Optional notes">
+                                    </div>
+                                    <button type="submit" class="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm rounded-xl py-3 transition shadow-lg shadow-indigo-600/20 cursor-pointer">Add to System</button>
+                                </form>
+                            </div>
+
+                            <div class="lg:col-span-2 bg-slate-950 rounded-2xl border border-slate-800 shadow-2xl overflow-hidden">
+                                <div class="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-950/50">
+                                    <h3 class="font-bold text-white">Active Class Roster</h3>
+                                </div>
+                                <div class="overflow-x-auto">
+                                    <table class="w-full text-left text-sm text-slate-300">
+                                        <thead class="bg-slate-900 text-slate-400 text-xs font-semibold tracking-wider uppercase border-b border-slate-800">
+                                            <tr>
+                                                <th class="px-6 py-4">Roll Number</th>
+                                                <th class="px-6 py-4">Name</th>
+                                                <th class="px-6 py-4">Notes</th>
+                                                <th class="px-6 py-4 text-center">Action</th>
+                                            </tr>
+                                        </thead>
+                                        <tbody class="divide-y divide-slate-800/50">
+                                            <template x-for="student in students" :key="student.id">
+                                                <tr class="hover:bg-slate-900/40 transition">
+                                                    <td class="px-6 py-4 font-mono font-semibold text-indigo-400" x-text="student.roll_number"></td>
+                                                    <td class="px-6 py-4 text-white font-medium" x-text="student.name"></td>
+                                                    <td class="px-6 py-4 text-slate-400" x-text="student.details || '-'"></td>
+                                                    <td class="px-6 py-4 text-center">
+                                                        <button @click="deleteStudent(student.id)" class="text-rose-400 hover:text-rose-300 font-semibold text-xs px-3 py-1.5 rounded-lg bg-rose-500/10 hover:bg-rose-500/20 transition cursor-pointer">Delete</button>
+                                                    </td>
+                                                </tr>
+                                            </template>
+                                        </tbody>
+                                    </table>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div x-show="currentTab === 'activities'" x-cloak class="space-y-6">
+                            
+                            <div class="flex items-center justify-between border-b border-slate-800 pb-4">
+                                <button @click="showActivityModal = true" class="bg-indigo-600 hover:bg-indigo-500 text-white text-sm font-semibold px-5 py-2.5 rounded-xl transition shadow-lg shadow-indigo-600/15 cursor-pointer">
+                                    ➕ Create New Activity
+                                </button>
+                                <span class="text-xs font-mono text-slate-500 uppercase tracking-wider" x-text="activities.length + ' Total Assignments Loaded'"></span>
+                            </div>
+
+                            <div class="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+                                
+                                <div class="lg:col-span-5 space-y-4 max-h-[calc(100vh-240px)] overflow-y-auto pr-2">
+                                    <template x-for="activity in [...activities].sort((a,b) => new Date(a.deadline) - new Date(b.deadline))" :key="activity.id">
+                                        <div @click="selectActivity(activity)" 
+                                             :class="selectedActivity?.id === activity.id ? 'border-indigo-500 bg-slate-950 shadow-indigo-500/5' : 'border-slate-800 bg-slate-950/40 hover:border-slate-700'"
+                                             class="p-5 rounded-2xl border-2 transition cursor-pointer relative flex flex-col justify-between min-h-[130px] group shadow-xl">
+                                            
+                                            <div>
+                                                <div class="flex justify-between items-start gap-2">
+                                                    <h4 class="font-bold text-white text-base group-hover:text-indigo-400 transition truncate" x-text="activity.title"></h4>
+                                                    <span class="bg-indigo-500/10 text-indigo-400 font-mono text-[10px] px-2 py-0.5 rounded-md border border-indigo-500/20 whitespace-nowrap" x-text="activity.category"></span>
+                                                </div>
+                                                <p class="text-xs text-slate-400 mt-2 line-clamp-2" x-text="activity.description || 'No context criteria written'"></p>
+                                            </div>
+
+                                            <div class="flex items-center justify-between pt-4 border-t border-slate-900 mt-3">
+                                                <span class="text-[10px] text-slate-500 font-mono">ID Target: #<span x-text="activity.id"></span></span>
+                                                
+                                                <template x-init="let passed = activity.deadline ? (new Date(activity.deadline).setHours(0,0,0,0) < new Date().setHours(0,0,0,0)) : false">
+                                                    <span :class="activity.deadline ? (new Date(activity.deadline).setHours(0,0,0,0) < new Date().setHours(0,0,0,0) ? 'bg-rose-500/10 text-rose-400 border-rose-500/20' : 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20') : 'bg-slate-900 text-slate-500 border-slate-800'"
+                                                          class="font-mono text-xs font-bold px-3 py-1 rounded-lg border flex items-center gap-1.5 shadow-sm">
+                                                        <span>📅</span>
+                                                        <span x-text="activity.deadline ? activity.deadline : 'No Deadline'"></span>
+                                                        <span class="text-[10px] font-sans" x-text="activity.deadline ? (new Date(activity.deadline).setHours(0,0,0,0) < new Date().setHours(0,0,0,0) ? '(Overdue)' : '(Active)') : ''"></span>
+                                                    </span>
+                                                </template>
+                                            </div>
+                                        </div>
+                                    </template>
+                                    
+                                    <template x-if="activities.length === 0">
+                                        <div class="border-2 border-dashed border-slate-800 p-8 rounded-2xl text-center text-sm text-slate-500 bg-slate-950/20">
+                                            No tracking targets published for this bubble yet.
+                                        </div>
+                                    </template>
+                                </div>
+
+                                <div class="lg:col-span-7 space-y-4">
+                                    
+                                    <div x-show="!selectedActivity" class="bg-slate-950/40 border border-slate-800 rounded-2xl p-12 text-center text-slate-500 shadow-2xl min-h-[300px] flex flex-col items-center justify-center">
+                                        <span class="text-4xl mb-3">👈</span>
+                                        <h4 class="font-bold text-slate-400 text-base">No Target Selected</h4>
+                                        <p class="text-xs text-slate-500 max-w-xs mt-1">Select an assignment card from the timeline layout stream to open the tracking matrix.</p>
+                                    </div>
+
+                                    <div x-show="selectedActivity" x-cloak class="bg-slate-950 rounded-2xl border border-slate-800 shadow-2xl overflow-hidden">
+                                        
+                                        <div class="p-6 border-b border-slate-800 bg-slate-950/50 flex justify-between items-start gap-4">
+                                            <div class="flex-1">
+                                                <span class="text-[10px] font-bold tracking-widest text-indigo-400 uppercase">Active Matrix View</span>
+                                                <h3 class="font-black text-white text-xl mt-1" x-text="selectedActivity?.title"></h3>
+                                                <p class="text-xs text-slate-400 mt-2 bg-slate-900/60 p-3 rounded-xl border border-slate-800/60" x-text="selectedActivity?.description || 'No target brief specified.'"></p>
+                                            </div>
+                                            
+                                            <button @click="if(confirm('Are you absolutely sure you want to delete \'' + selectedActivity.title + '\'? This will wipe all student completion marks for this assignment.')) { 
+                                                        await fetch('/activities/' + selectedActivity.id, { method: 'DELETE' });
+                                                        selectedActivity = null;
+                                                        await fetchActivities();
+                                                    }" 
+                                                    class="shrink-0 bg-rose-500/10 hover:bg-rose-500 text-rose-400 hover:text-slate-950 border border-rose-500/20 text-xs font-bold px-3 py-1.5 rounded-xl transition cursor-pointer">
+                                                🗑 Delete Target
+                                            </button>
+                                        </div>
+
+                                        <div class="p-4 bg-slate-900/40 border-b border-slate-800 flex flex-col sm:flex-row gap-3 items-center justify-between">
+                                            <div class="w-full sm:w-64 relative">
+                                                <input type="text" x-model="searchQuery" placeholder="Filter student roster..." class="w-full bg-slate-950 border border-slate-800 rounded-xl pl-4 pr-10 py-1.5 text-xs text-slate-200 focus:outline-none focus:border-indigo-500 placeholder-slate-600">
+                                                <span class="absolute right-3 top-2 text-slate-600 text-xs">🔍</span>
+                                            </div>
+
+                                            <div class="flex bg-slate-950 p-1 rounded-xl border border-slate-800/60 shrink-0">
+                                                <button @click="statusFilter = 'all'" :class="statusFilter === 'all' ? 'bg-slate-800 text-white' : 'text-slate-500 hover:text-slate-300'" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">
+                                                    All (<span x-text="currentReport.length"></span>)
+                                                </button>
+                                                <button @click="statusFilter = 'completed'" :class="statusFilter === 'completed' ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' : 'text-slate-500 hover:text-slate-300'" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer mx-1">
+                                                    Done (<span x-text="currentReport.filter(r => r.completed).length"></span>)
+                                                </button>
+                                                <button @click="statusFilter = 'pending'" :class="statusFilter === 'pending' ? 'bg-rose-500/10 text-rose-400 border border-rose-500/20' : 'text-slate-500 hover:text-slate-300'" class="px-2.5 py-1 rounded-lg text-[11px] font-semibold transition cursor-pointer">
+                                                    Pending (<span x-text="currentReport.filter(r => !r.completed).length"></span>)
+                                                </button>
+                                            </div>
+                                        </div>
+
+                                        <div class="overflow-x-auto max-h-[calc(100vh-360px)] overflow-y-auto">
+                                            <table class="w-full text-left text-sm text-slate-300">
+                                                <thead class="bg-slate-900/60 text-slate-400 text-[11px] font-bold tracking-wider uppercase border-b border-slate-800 sticky top-0 z-10 backdrop-blur-md">
+                                                    <tr>
+                                                        <th class="px-6 py-3">Roll ID</th>
+                                                        <th class="px-6 py-3">Student Name</th>
+                                                        <th class="px-6 py-3 text-right pr-12">Mark Status</th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody class="divide-y divide-slate-800/40">
+                                                    <template x-for="row in filteredReport" :key="row.student_id">
+                                                        <tr class="hover:bg-slate-900/30 transition">
+                                                            <td class="px-6 py-3 font-mono font-semibold text-slate-400 text-xs w-36" x-text="row.roll_number"></td>
+                                                            <td class="px-6 py-3 text-white font-medium text-xs truncate max-w-[180px]" x-text="row.name"></td>
+                                                            <td class="px-6 py-3 text-right pr-6 w-36">
+                                                                <button @click="toggleCompletion(row)" :class="row.completed ? 'bg-emerald-500 text-slate-950 shadow-md shadow-emerald-500/5' : 'bg-slate-900 border border-slate-800 text-slate-500 hover:border-slate-700'" class="px-3 py-1 rounded-xl font-bold text-[10px] transition uppercase tracking-wider cursor-pointer w-24 text-center">
+                                                                    <span x-text="row.completed ? '✓ Done' : 'Pending'"></span>
+                                                                </button>
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                    <template x-if="filteredReport.length === 0">
+                                                        <tr>
+                                                            <td colspan="3" class="px-6 py-10 text-center text-xs text-slate-600">
+                                                                No student data matches the active filter criteria.
+                                                            </td>
+                                                        </tr>
+                                                    </template>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                    
+                                </div>
+                            </div>
+                        </div>
+
+                    </div>
+                </main>
+            </div>
+
+            <div x-show="showActivityModal" x-cloak class="absolute inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/80 backdrop-blur-xs" @click.self="showActivityModal = false">
+                <div class="bg-slate-900 border border-slate-800 w-full max-w-md rounded-2xl shadow-2xl overflow-hidden transform transition-all animate-in fade-in zoom-in-95 duration-150">
+                    <div class="p-6 border-b border-slate-800 flex justify-between items-center bg-slate-950/40">
+                        <h3 class="text-lg font-bold text-white">Create Tracked Task</h3>
+                        <button @click="showActivityModal = false" class="text-slate-500 hover:text-slate-300 text-xl cursor-pointer font-bold">&times;</button>
+                    </div>
+                    <form @submit.prevent="addActivity" class="p-6 space-y-4">
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Title / Assignment Name</label>
+                            <input type="text" x-model="forms.activity.title" required class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Category</label>
+                            <select x-model="forms.activity.category" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm">
+                                <option value="Lab">Lab Session</option>
+                                <option value="Homework">Homework</option>
+                                <option value="Project">Project Core</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Deadline Date</label>
+                            <input type="date" x-model="forms.activity.deadline" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Context Summary</label>
+                            <textarea x-model="forms.activity.description" class="w-full bg-slate-950 border border-slate-800 rounded-xl px-4 py-2.5 text-white focus:outline-none focus:border-indigo-500 text-sm h-24 resize-none" placeholder="Provide assignment context..."></textarea>
+                        </div>
+                        <div class="pt-2 flex items-center justify-end gap-3">
+                            <button type="button" @click="showActivityModal = false" class="px-4 py-2 rounded-xl text-sm font-semibold text-slate-400 hover:text-slate-200 cursor-pointer">Cancel</button>
+                            <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-sm rounded-xl px-5 py-2.5 transition shadow-lg shadow-indigo-600/20 cursor-pointer">Publish Target</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    </template>
+</body>
+</html>
